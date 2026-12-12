@@ -19,10 +19,17 @@ Windows: double-click `start.bat`. macOS: double-click `start.command`. Linux:
 sh start.sh
 ```
 
-The launcher does the rest on any of the three: it creates a private `.venv`
-beside the scripts, installs `pandas` and `matplotlib`, and opens
-<http://127.0.0.1:8765>. Python 3.9 or newer is the only thing that has to be
-there already. On a machine without internet, put the wheels for pandas,
+The launcher requires Python 3.8 or newer. It creates a private `.venv`
+beside the scripts, installs the dependencies and opens <http://127.0.0.1:8765>.
+Python 3.8 uses NumPy 1.24.4, pandas 2.0.3 and Matplotlib 3.7.5. Newer Python
+versions use the compatible releases selected by pip.
+
+To choose Python 3.8 explicitly, run `python3.8 launch.py` or use the full path
+to the Python 3.8 executable. On Windows with the Python launcher, use
+`py -3.8 launch.py` if that runtime is registered. When switching Python
+versions, add `--reinstall` once to rebuild the project's private environment.
+
+On a machine without internet, put the wheels for pandas,
 matplotlib and their dependencies into a `wheels/` folder beside the launcher
 and it installs from there instead.
 

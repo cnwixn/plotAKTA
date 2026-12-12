@@ -1,2 +1,7 @@
-matplotlib>=3.8
-pandas>=2.0
+# Python 3.8 needs the last compatible releases of the plotting stack.
+numpy==1.24.4 ; python_version == "3.8"
+pandas==2.0.3 ; python_version == "3.8"
+matplotlib==3.7.5 ; python_version == "3.8"
+
+matplotlib>=3.8 ; python_version >= "3.9"
+pandas>=2.0 ; python_version >= "3.9"

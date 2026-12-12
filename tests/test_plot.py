@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import akta_io
+import launch
 import overlay_analysis as overlay
 import webapp
 
@@ -17,6 +18,13 @@ class PlotTests(unittest.TestCase):
         work = patch.multiple(webapp, WORK_ROOT=self.root / "work", JOBS={})
         work.start()
         self.addCleanup(work.stop)
+
+    def test_launcher_accepts_python_38(self):
+        with patch.object(launch.sys, "version_info", (3, 8, 20)), \
+                patch.object(launch, "ensure_environment", return_value="python"), \
+                patch.object(launch, "run", return_value=0) as run:
+            self.assertEqual(launch.main(["--no-open"]), 0)
+        self.assertIn(str(launch.HERE / "webapp.py"), run.call_args[0][0])
 
     def test_text_encodings_and_decimal_comma(self):
         path = self.root / "input.csv"

@@ -29,7 +29,7 @@ VENV_DIR = HERE / ".venv"
 REQUIREMENTS = HERE / "requirements.txt"
 WHEELS = HERE / "wheels"
 MARKER = VENV_DIR / ".deps-installed"
-MIN_PYTHON = (3, 9)
+MIN_PYTHON = (3, 8)
 
 
 def venv_python() -> Path:
@@ -86,7 +86,7 @@ def ensure_environment(use_venv: bool, reinstall: bool) -> str:
         if run([python, "-m", "ensurepip", "--upgrade"]):
             raise SystemExit("Missing pip. Install python3-venv and retry with --reinstall.")
 
-    # No pip self-upgrade: it is not needed for the two libraries below and it
+    # No pip self-upgrade: it is not needed for the libraries below and it
     # is the step that tends to hang behind a proxy.
     if WHEELS.is_dir() and any(WHEELS.glob("*.whl")):
         print(f"Installing from the offline wheel folder {WHEELS} ...")
