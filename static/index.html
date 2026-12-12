@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>plotAKTA · Chromatography figure builder</title>
+<style>
+  :root {
+    --ink: #16202b;
+    --ink-2: #5a6976;
+    --line: #d9e0e6;
+    --card: #ffffff;
+    --bg: #f4f7f9;
+    --accent: #0d6b8a;
+    --accent-soft: #e4f1f6;
+    --ok: #1a7f4b;
+    --bad: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    padding: 22px 28px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+    flex: 0 0 auto;
+  }
+  header h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .2px; }
+  header p { margin: 0; color: var(--ink-2); font-size: 13px; }
+  main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 400px minmax(0, 1fr);
+    gap: 20px;
+    padding: 20px 28px;
+    align-items: stretch;
+    overflow: hidden;
+  }
+  /* The two columns scroll on their own: changing a setting never drags the
+     figures away, and a long result never moves the settings. */
+  main > section {
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  main > section::-webkit-scrollbar { width: 9px; }
+  main > section::-webkit-scrollbar-track { background: transparent; }
+  main > section::-webkit-scrollbar-thumb { background: #cfd8de; border-radius: 5px; }
+  main > section::-webkit-scrollbar-thumb:hover { background: #b3c0c9; }
+  @media (max-width: 980px) {
+    body { height: auto; overflow: auto; display: block; }
+    main { grid-template-columns: 1fr; height: auto; overflow: visible; align-items: start; }
+    main > section { overflow: visible; height: auto; }
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .card + .card { margin-top: 14px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  h2 {
+    margin: 0 0 12px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--ink-2);
+  }
+  .segmented { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .segmented button {
+    flex: 1;
+    min-width: 96px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    color: var(--ink-2);
+  }
+  .segmented button.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+  input[type=text], input[type=number], select, textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-size: 14px;
+    color: var(--ink);
+    background: #fff;
+    font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .field { margin-bottom: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .drop {
+    border: 1.5px dashed var(--line);
+    border-radius: 9px;
+    padding: 14px;
+    text-align: center;
+    color: var(--ink-2);
+    font-size: 13px;
+    cursor: pointer;
+    background: #fbfdfe;
+  }
+  .drop.hover { border-color: var(--accent); background: var(--accent-soft); }
+  .drop strong { color: var(--ink); }
+  .hint { font-size: 12px; color: var(--ink-2); margin: 6px 0 12px; }
+  .filelist { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+  .filelist li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+  button.primary {
+    flex: 1;
+    padding: 11px 14px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.primary:disabled { opacity: .6; cursor: progress; }
+  button.ghost {
+    padding: 11px 14px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  button.ghost.small { padding: 5px 10px; font-size: 12px; }
+  details summary {
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--ink-2);
+    margin-bottom: 10px;
+  }
+  .preview-empty {
+    color: var(--ink-2);
+    font-size: 14px;
+    padding: 40px 10px;
+    text-align: center;
+    border: 1.5px dashed var(--line);
+    border-radius: 10px;
+    background: #fff;
+  }
+  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  figure {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+  }
+  figure img { width: 100%; display: block; cursor: zoom-in; }
+  figcaption {
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--ink-2);
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  figcaption a { color: var(--accent); text-decoration: none; }
+  .status { font-size: 13px; margin-bottom: 12px; }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--bad); white-space: pre-wrap; }
+  .saved { font-size: 12px; color: var(--ink-2); margin-top: 10px; }
+  pre.log {
+    margin: 12px 0 0;
+    padding: 10px;
+    background: #0f1b24;
+    color: #cfe3ee;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    max-height: 260px;
+    overflow: auto;
+  }
+  .links { margin-top: 10px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 14px; }
+  .links a { color: var(--accent); text-decoration: none; }
+  /* Click a figure to see it full size. */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 16, 22, .88);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    z-index: 50;
+    cursor: zoom-out;
+    padding: 24px;
+  }
+  .lightbox[hidden] { display: none; }
+  .lightbox img {
+    max-width: 96vw;
+    max-height: 88vh;
+    background: #fff;
+    border-radius: 6px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
+  }
+  .lightbox p { margin: 0; color: #dfe8ee; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>plotAKTA · Chromatography figure builder</h1>
+  <p>IMAC and SEC exports &rarr; publication figures. Channels are found by header name and unit, so column order does not matter.</p>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>Plot types</h2>
+      <div class="segmented" id="technique">
+        <button type="button" data-value="imac" class="active">IMAC</button>
+        <button type="button" data-value="sec">SEC</button>
+        <button type="button" data-value="overlay">Overlay runs</button>
+      </div>
+
+      <h2>Data</h2>
+      <div class="drop" id="drop">
+        <strong id="drop-title">Drop the AKTA export here</strong><br>
+        or click to choose <span id="drop-note">the CSV</span>
+        <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+      </div>
+      <ul class="filelist" id="filelist"></ul>
+      <p class="hint" id="file-hint">No file chosen.</p>
+
+      <div class="field">
+        <label for="csv-path" id="csv-path-label">...or read a file already on this computer</label>
+        <input type="text" id="csv-path" placeholder="C:\data\run 001.csv">
+      </div>
+
+      <div class="field" id="paths-field" hidden>
+        <label for="csv-paths">...or one path per line, in drawing order</label>
+        <textarea id="csv-paths" placeholder="C:\data\run 001.csv&#10;C:\data\run 002.csv"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="examples">Examples with synthetic data</label>
+        <select id="examples"><option value="">Choose an example run...</option></select>
+      </div>
+
+      <div class="field">
+        <label for="outdir">Output folder (leave blank for preview and download)</label>
+        <input type="text" id="outdir" placeholder="C:\data\figures">
+      </div>
+
+      <div class="field" id="normalise-field" hidden>
+        <label><input type="checkbox" id="normalise"> Normalise each trace to its own maximum</label>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="render">Draw</button>
+        <button class="ghost" id="new-plot">New plot</button>
+      </div>
+      <p class="hint">Draw plots the chosen files with the current settings. New plot clears the files, the settings and the result, so you can start a new figure.</p>
+    </div>
+
+    <div class="card">
+      <details open>
+        <summary>Plot settings</summary>
+        <div class="row">
+          <div class="field">
+            <label for="x-min">Volume start (mL)</label>
+            <input type="text" id="x-min" placeholder="auto (0)">
+          </div>
+          <div class="field">
+            <label for="x-max">Volume end (mL)</label>
+            <input type="text" id="x-max" placeholder="auto">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="uv-min">UV low (mAU)</label>
+            <input type="text" id="uv-min" placeholder="auto">
+          </div>
+          <div class="field">
+            <label for="uv-max">UV high (mAU)</label>
+            <input type="text" id="uv-max" placeholder="auto">
+          </div>
+        </div>
+        <div class="row" id="elution-row">
+          <div class="field">
+            <label for="elution-min">Elution window start (mL)</label>
+            <input type="text" id="elution-min" placeholder="auto">
+          </div>
+          <div class="field">
+            <label for="elution-max">Elution window end (mL)</label>
+            <input type="text" id="elution-max" placeholder="auto">
+          </div>
+        </div>
+        <div class="field" id="fraction-field">
+          <label for="fraction-y">Fraction label offset (axes fraction)</label>
+          <input type="text" id="fraction-y" placeholder="-0.065">
+        </div>
+      </details>
+      <div class="actions">
+        <button class="primary" id="update">Update</button>
+        <button class="ghost" id="reset">Reset to automatic</button>
+      </div>
+      <p class="hint">Update redraws the current files with these settings. Reset only empties the ranges and offsets; the figures on the right stay as they are.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Figure settings</h2>
+        <button class="ghost small" id="fig-defaults" title="Fill these fields with the default values">Defaults</button>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="font-family">Font</label>
+          <input type="text" id="font-family" placeholder="Arial">
+        </div>
+        <div class="field">
+          <label for="font-size">Axis label size (pt)</label>
+          <input type="text" id="font-size" placeholder="26">
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="tick-size">Tick label size (pt)</label>
+          <input type="text" id="tick-size" placeholder="20">
+        </div>
+        <div class="field">
+          <label for="legend-size">Legend size (pt)</label>
+          <input type="text" id="legend-size" placeholder="20">
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="line-width">Line width</label>
+          <input type="text" id="line-width" placeholder="3.5">
+        </div>
+        <div class="field">
+          <label for="dpi">DPI</label>
+          <input type="text" id="dpi" placeholder="300">
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="width">Figure width (in)</label>
+          <input type="text" id="width" placeholder="12">
+        </div>
+        <div class="field">
+          <label for="height">Figure height (in)</label>
+          <input type="text" id="height" placeholder="10">
+        </div>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="grid" checked> Horizontal grid</label>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card" id="result-card">
+      <div class="status" id="status">Waiting for a CSV.</div>
+      <div id="result"></div>
+    </div>
+  </section>
+</main>
+
+<div class="lightbox" id="lightbox" hidden>
+  <img id="lightbox-img" alt="">
+  <p>Click anywhere or press Esc to close</p>
+</div>
+
+<script>
+const state = { mode: "imac", files: [], revision: 0 };
+const DEFAULTS = { imac: {}, sec: {}, overlay: {}, palette: [], examples: [] };
+const el = (id) => document.getElementById(id);
+const techButtons = [...document.querySelectorAll("#technique button")];
+
+const FIGURE_FIELDS = ["font-family", "font-size", "tick-size", "legend-size", "line-width", "dpi", "width", "height"];
+
+function fillDefaults() {
+  const defaults = DEFAULTS[state.mode] || {};
+  const map = {
+    "font-family": "font_family", "font-size": "font_size", "tick-size": "tick_size",
+    "legend-size": "legend_size", "line-width": "line_width", "dpi": "dpi",
+    "width": "width", "height": "height",
+  };
+  for (const [id, key] of Object.entries(map)) {
+    el(id).value = defaults[key] === undefined ? "" : String(defaults[key]);
+  }
+  el("grid").checked = defaults.grid === undefined ? true : Boolean(defaults.grid);
+}
+
+function setMode(value) {
+  if (value !== state.mode) {
+    state.revision++;
+    el("result").replaceChildren();
+    if (value !== "overlay" && state.files.length > 1) state.files = [];
+    if (value !== "overlay") el("csv-paths").value = "";
+    else el("csv-path").value = "";
+  }
+  state.mode = value;
+  techButtons.forEach((b) => b.classList.toggle("active", b.dataset.value === value));
+  const overlay = value === "overlay";
+  el("elution-row").style.display = value === "imac" ? "grid" : "none";
+  el("fraction-field").style.display = overlay ? "none" : "block";
+  el("normalise-field").hidden = !overlay;
+  el("paths-field").hidden = !overlay;
+  el("csv-path").parentElement.hidden = overlay;
+  el("x-min").placeholder = value === "imac" ? "auto (0)" : (value === "sec" ? "auto (2.5)" : "auto");
+  el("drop-title").textContent = overlay ? "Drop the AKTA exports here" : "Drop the AKTA export here";
+  el("drop-note").textContent = overlay ? "two or more CSVs" : "the CSV";
+  el("render").textContent = overlay ? "Draw overlay" : "Draw";
+  buildExamples();
+  fillDefaults();
+  renderFileList();
+  if (!state.files.length) setStatus(overlay ? "Drop two or more CSVs to overlay." : "Waiting for a CSV.");
+}
+techButtons.forEach((b) => b.addEventListener("click", () => setMode(b.dataset.value)));
+
+function buildExamples() {
+  const select = el("examples");
+  select.innerHTML = "";
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = "Choose an example run...";
+  select.appendChild(blank);
+  if (state.mode === "overlay") {
+    const option = document.createElement("option");
+    option.value = "__sec__";
+    option.textContent = "All synthetic SEC runs (3)";
+    select.appendChild(option);
+  }
+  for (const item of DEFAULTS.examples || []) {
+    const option = document.createElement("option");
+    option.value = item.path;
+    option.textContent = item.name;
+    select.appendChild(option);
+  }
+}
+
+el("examples").addEventListener("change", (event) => {
+  const value = event.target.value;
+  event.target.value = "";
+  if (!value) return;
+  state.revision++;
+  // A chosen example replaces whatever was loaded before; it never adds to it.
+  state.files = [];
+  renderFileList();
+  if (state.mode === "overlay") {
+    const paths = value === "__sec__"
+      ? (DEFAULTS.examples || []).filter((e) => e.name.startsWith("sec_")).map((e) => e.path)
+      : [value];
+    el("csv-paths").value = paths.join("\n");
+    setStatus("Example runs loaded: " + paths.length + ". Press Draw overlay.");
+    return;
+  }
+  el("csv-path").value = value;
+  setStatus("Example loaded: " + value.split(/[\\/]/).pop() + ". Press Draw.");
+});
+
+const drop = el("drop");
+const fileInput = el("file");
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("hover"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault();
+  drop.classList.remove("hover");
+  if (e.dataTransfer.files.length) takeFiles([...e.dataTransfer.files]);
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length) takeFiles([...fileInput.files]);
+  fileInput.value = "";
+});
+el("csv-paths").addEventListener("input", () => { state.revision++; });
+el("csv-path").addEventListener("input", () => {
+  state.revision++;
+  if (el("csv-path").value.trim()) {
+    state.files = [];
+    renderFileList();
+  }
+});
+
+function takeFiles(files) {
+  const csvs = files.filter((f) => /\.csv$/i.test(f.name));
+  const rejected = files.length - csvs.length;
+  if (!csvs.length) {
+    setStatus("That is not a .csv file. AKTA exports end in .csv.", true);
+    return;
+  }
+  // IMAC and SEC draw one run per figure; several files are an Overlay job, so
+  // only the first is kept here and the status says where to go.
+  const extra = state.mode === "overlay" ? 0 : csvs.length - 1;
+  state.revision++;
+  state.files = state.mode === "overlay" ? state.files.concat(csvs) : [csvs[0]];
+  el("csv-path").value = "";
+  renderFileList();
+  const names = state.files.map((f) => f.name).join(", ");
+  setStatus((rejected ? rejected + " file(s) skipped. " : "") +
+    (extra > 0 ? "This plot type draws one run; switch to Overlay runs to combine several. " : "") +
+    "Ready: " + names);
+}
+
+function renderFileList() {
+  const list = el("filelist");
+  list.innerHTML = "";
+  state.files.forEach((file, index) => {
+    const item = document.createElement("li");
+    if (state.mode === "overlay") {
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = (DEFAULTS.palette || [])[index % Math.max(1, (DEFAULTS.palette || []).length)] || "#888";
+      item.appendChild(swatch);
+    }
+    item.appendChild(document.createTextNode(file.name + " · " + (file.size / 1024).toFixed(0) + " kB"));
+    list.appendChild(item);
+  });
+  el("file-hint").textContent = state.files.length
+    ? (state.mode === "overlay" ? state.files.length + " run(s) queued." : "One file queued.")
+    : "No file chosen.";
+}
+
+function setStatus(text, bad) {
+  const s = el("status");
+  s.textContent = text;
+  s.className = "status" + (bad ? " bad" : "");
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const bytes = new Uint8Array(reader.result);
+      let binary = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      resolve(btoa(binary));
+    };
+    reader.onerror = () => reject(new Error("Could not read the file."));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function stylePayload() {
+  return {
+    font_family: el("font-family").value.trim(),
+    font_size: el("font-size").value.trim(),
+    tick_size: el("tick-size").value.trim(),
+    legend_size: el("legend-size").value.trim(),
+    line_width: el("line-width").value.trim(),
+    dpi: el("dpi").value.trim(),
+    width: el("width").value.trim(),
+    height: el("height").value.trim(),
+    grid: el("grid").checked,
+  };
+}
+
+el("fig-defaults").addEventListener("click", () => {
+  fillDefaults();
+  setStatus("Figure settings reset to the defaults.");
+});
+
+// Reset touches the plot settings only: the chosen files and the figures on the
+// right stay as they are.
+el("reset").addEventListener("click", () => {
+  ["x-min", "x-max", "uv-min", "uv-max", "elution-min", "elution-max", "fraction-y"]
+    .forEach((id) => { el(id).value = ""; });
+  el("normalise").checked = false;
+  setStatus("Plot settings back to automatic. The figures are unchanged.");
+});
+
+// New plot starts over: files, settings and result are cleared.
+el("new-plot").addEventListener("click", () => {
+  state.revision++;
+  ["x-min", "x-max", "uv-min", "uv-max", "elution-min", "elution-max",
+   "fraction-y", "csv-path", "csv-paths", "outdir"].forEach((id) => { el(id).value = ""; });
+  el("normalise").checked = false;
+  state.files = [];
+  renderFileList();
+  fillDefaults();
+  el("result").innerHTML = "";
+  setStatus("Waiting for a CSV.");
+});
+
+// Update redraws the loaded files with whatever the settings now say.
+el("update").addEventListener("click", () => el("render").click());
+
+// A click on a figure opens it full size.
+const lightbox = el("lightbox");
+const lightboxImg = el("lightbox-img");
+function openLightbox(src) {
+  lightboxImg.src = src;
+  lightbox.hidden = false;
+}
+function closeLightbox() {
+  lightbox.hidden = true;
+  lightboxImg.src = "";
+}
+el("result").addEventListener("click", (event) => {
+  const img = event.target.closest("figure img");
+  if (!img) return;
+  event.preventDefault();
+  openLightbox(img.src);
+});
+lightbox.addEventListener("click", closeLightbox);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !lightbox.hidden) closeLightbox();
+});
+
+el("render").addEventListener("click", async () => {
+  const overlay = state.mode === "overlay";
+  const paths = overlay
+    ? el("csv-paths").value.split("\n").map((s) => s.trim()).filter(Boolean)
+    : (el("csv-path").value.trim() ? [el("csv-path").value.trim()] : []);
+  if (!state.files.length && !paths.length) {
+    setStatus(overlay ? "Choose two or more CSV files first." : "Choose a CSV file or paste a path first.", true);
+    return;
+  }
+  if (overlay && state.files.length + paths.length < 2) {
+    setStatus("Overlay needs two or more CSV files.", true);
+    return;
+  }
+  const revision = ++state.revision;
+  const button = el("render");
+  button.disabled = true;
+  setStatus("Running the analysis...");
+
+  const payload = {
+    outdir: el("outdir").value.trim(),
+    x_min: el("x-min").value.trim(),
+    x_max: el("x-max").value.trim(),
+    uv_min: el("uv-min").value.trim(),
+    uv_max: el("uv-max").value.trim(),
+    paths: overlay ? paths : [],
+    ...stylePayload(),
+  };
+  if (overlay) {
+    payload.normalise = el("normalise").checked;
+  } else {
+    payload.technique = state.mode;
+    payload.csv_path = paths[0] || "";
+    payload.elution_min = el("elution-min").value.trim();
+    payload.elution_max = el("elution-max").value.trim();
+    payload.fraction_label_y = el("fraction-y").value.trim();
+  }
+
+  try {
+    if (state.files.length) {
+      payload.files = await Promise.all(state.files.map(async (file) => ({
+        name: file.name,
+        b64: await readAsBase64(file),
+      })));
+    }
+    const response = await fetch(overlay ? "/api/overlay" : "/api/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (revision !== state.revision) return;
+    if (!data.ok) {
+      setStatus(data.error || "The analysis failed.", true);
+      el("result").innerHTML = data.log ? "<pre class='log'>" + escapeHtml(data.log) + "</pre>" : "";
+      return;
+    }
+    renderResult(data);
+  } catch (err) {
+    if (revision === state.revision) setStatus("Request failed: " + err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function renderResult(data) {
+  const label = data.technique === "overlay"
+    ? "Overlay"
+    : data.technique.toUpperCase();
+  setStatus("Done: " + data.csv + " (" + label + ").");
+  const images = data.files.filter((f) => f.kind === "image");
+  const reports = data.files.filter((f) => f.kind === "report");
+
+  let html = "";
+  if (images.length) {
+    html += "<div class='figures'>";
+    for (const img of images) {
+      const caption = data.technique === "overlay"
+        ? "Overlay of " + data.csv
+        : (img.name.includes("_noted") ? "Annotated (fraction numbers)" : "Clean");
+      html += "<figure><img src='" + img.url + "&t=" + Date.now() + "' alt='" + escapeHtml(img.name) + "'>" +
+        "<figcaption><span>" + escapeHtml(img.name) + " &middot; " + escapeHtml(caption) + "</span>" +
+        "<a href='" + img.url + "' download>download</a></figcaption></figure>";
+    }
+    html += "</div>";
+  }
+  if (reports.length) {
+    html += "<div class='links'>" + reports.map((r) =>
+      "<a href='" + r.url + "' target='_blank'>Open data report &rarr;</a>").join("") + "</div>";
+  }
+  if (data.saved_to) {
+    html += "<p class='saved'>Saved to " + escapeHtml(data.saved_to) + "</p>";
+  }
+  if (data.log) {
+    html += "<details open><summary>Run log (detected channels, axes, files written)</summary>" +
+      "<pre class='log'>" + escapeHtml(data.log) + "</pre></details>";
+  }
+  el("result").innerHTML = html;
+}
+
+// The server hands over its defaults and the synthetic examples at load time.
+const ready = fetch("/api/defaults").then((r) => r.json()).then((data) => {
+  Object.assign(DEFAULTS, data);
+  if (data.imac) Object.assign(DEFAULTS.imac, data.imac);
+  buildExamples();
+  fillDefaults();
+}).catch(() => {});
+
+ready.then(() => {
+
+// A CSV can be handed over in the URL: ?csv=<path>&tech=sec
+// Overlay runs can be handed over too: ?tech=overlay&paths=a.csv|b.csv|c.csv
+const params = new URLSearchParams(window.location.search);
+const presetCsv = params.get("csv");
+const presetPaths = params.get("paths");
+const presetTech = params.get("tech");
+const presetFields = {
+  "x-min": params.get("x_min"), "x-max": params.get("x_max"),
+  "uv-min": params.get("uv_min"), "uv-max": params.get("uv_max"),
+  "elution-min": params.get("elution_min"), "elution-max": params.get("elution_max"),
+  "fraction-y": params.get("fraction_y"), "dpi": params.get("dpi"),
+};
+setMode(["imac", "sec", "overlay"].includes(presetTech) ? presetTech : (presetPaths ? "overlay" : "imac"));
+for (const [id, value] of Object.entries(presetFields)) {
+  if (value !== null && value !== "") el(id).value = value;
+}
+if (presetCsv && state.mode !== "overlay") {
+  el('csv-path').value = presetCsv;
+  state.files = [];
+  renderFileList();
+  const short = presetCsv.split(/[\\/]/).pop();
+  setStatus('Ready: ' + short + ' - building the figures...');
+  el('render').click();
+}
+if (presetPaths && state.mode === "overlay") {
+  const list = presetPaths.split('|').map((item) => item.trim()).filter(Boolean);
+  el('csv-paths').value = list.join(String.fromCharCode(10));
+  setStatus('Ready: ' + list.length + ' runs - building the overlay...');
+  el('render').click();
+}
+});
+
+</script>
+
+
+</body>
+</html>
