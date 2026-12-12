@@ -22,7 +22,9 @@ import json
 import math
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 import webbrowser
@@ -34,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 WORK_ROOT = HERE / "temp"
 EXAMPLES = HERE / "examples"
+PICKER_LOCK = threading.Lock()
 
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -219,14 +222,14 @@ def _collect_files(work: Path, csv_files: list[Path], job_id: str) -> list[dict]
 def _finish(work: Path, job_id: str, csv_files: list[Path], payload: dict, log_text: str, extra: dict | None = None) -> dict:
     files = _collect_files(work, csv_files, job_id)
     outdir = (payload.get("outdir") or "").strip()
-    saved_to = None
+    saved_to = work.resolve()
     try:
         if outdir:
-            destination = Path(outdir).expanduser()
+            destination = Path(outdir).expanduser().resolve()
             destination.mkdir(parents=True, exist_ok=True)
             for entry in files:
                 shutil.copy2(work / entry["name"], destination / entry["name"])
-            saved_to = str(destination)
+            saved_to = destination
     except OSError as exc:
         shutil.rmtree(work, ignore_errors=True)
         raise ValueError(f"Cannot save output files: {exc}") from None
@@ -237,7 +240,8 @@ def _finish(work: Path, job_id: str, csv_files: list[Path], payload: dict, log_t
             old_id = next(iter(JOBS))
             shutil.rmtree(JOBS.pop(old_id)["dir"], ignore_errors=True)
 
-    result = {"ok": True, "job": job_id, "files": files, "log": log_text, "saved_to": saved_to}
+    result = {"ok": True, "job": job_id, "files": files, "log": log_text,
+              "saved_to": str(saved_to), "temporary": not bool(outdir)}
     if extra:
         result.update(extra)
     return result
@@ -375,9 +379,41 @@ def _examples() -> list[dict]:
     if not EXAMPLES.is_dir():
         return []
     return [
-        {"name": item.name, "path": item.relative_to(HERE).as_posix()}
-        for item in sorted(EXAMPLES.glob("*.csv"))
+        {"name": item.name, "path": str(item.resolve())}
+        for item in sorted(EXAMPLES.iterdir())
+        if item.is_file() and not item.is_symlink() and item.suffix.lower() == ".csv"
     ]
+
+
+def _pick_files(multiple: bool) -> list[str]:
+    # Tk needs its own main thread. A short-lived process also avoids keeping a
+    # hidden Tk root alive in the HTTP server on macOS and Windows.
+    if not PICKER_LOCK.acquire(blocking=False):
+        raise ValueError("A file chooser is already open.")
+    try:
+        command = [sys.executable, str(HERE / "pick_csv.py"), str(EXAMPLES if EXAMPLES.is_dir() else HERE)]
+        if multiple:
+            command.append("--multiple")
+        result = subprocess.run(command, capture_output=True, timeout=300)
+        if result.returncode:
+            raise ValueError("Local chooser unavailable. Use Browser upload or paste a path.")
+        return json.loads(result.stdout)
+    except subprocess.TimeoutExpired:
+        raise ValueError("File chooser timed out.") from None
+    finally:
+        PICKER_LOCK.release()
+
+
+def _store_uploads(files, root: Path) -> list[str]:
+    if not isinstance(files, list) or not files:
+        raise ValueError("Choose at least one CSV.")
+    work = root / uuid.uuid4().hex[:12]
+    work.mkdir()
+    try:
+        return [str(path.resolve()) for path in _copy_inputs({"files": files}, work)]
+    except Exception:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
 
 
 def _defaults() -> dict:
@@ -471,7 +507,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(403, {"ok": False, "error": "Cross-origin request refused."})
             return
         route = urlparse(self.path).path
-        if route not in ("/api/render", "/api/overlay"):
+        if route not in ("/api/render", "/api/overlay", "/api/pick", "/api/upload", "/api/shutdown"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -493,7 +529,19 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            result = _run_overlay(payload) if route == "/api/overlay" else _run_single(payload)
+            if route == "/api/shutdown":
+                self._json(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            if route == "/api/pick":
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    raise ValueError("Use the file chooser on the local machine.")
+                result = {"ok": True, "paths": _pick_files(bool(payload.get("multiple")))}
+            elif route == "/api/upload":
+                paths = _store_uploads(payload.get("files"), self.server.upload_root)
+                result = {"ok": True, "paths": paths}
+            else:
+                result = _run_overlay(payload) if route == "/api/overlay" else _run_single(payload)
         except ValueError as exc:
             self._json(400, {"ok": False, "error": str(exc)})
             return
@@ -527,12 +575,15 @@ def main(argv=None) -> int:
     print("Press Ctrl+C to stop.")
     if args.open and not args.no_open:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopped.")
-    finally:
-        server.server_close()
+    WORK_ROOT.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=WORK_ROOT, prefix="uploads-") as folder:
+        server.upload_root = Path(folder)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped.")
+        finally:
+            server.server_close()
     return 0
 
 

@@ -26,6 +26,23 @@ class PlotTests(unittest.TestCase):
             self.assertEqual(launch.main(["--no-open"]), 0)
         self.assertIn(str(launch.HERE / "webapp.py"), run.call_args[0][0])
 
+    def test_local_inputs_and_preview_location(self):
+        example = Path(webapp._examples()[0]["path"])
+        self.assertEqual(example.parent, webapp.EXAMPLES.resolve())
+        with patch.object(webapp.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"[]"
+            self.assertEqual(webapp._pick_files(True), [])
+            self.assertEqual(run.call_args[0][0][-2:], [str(webapp.EXAMPLES), "--multiple"])
+        files = [{"name": example.name, "b64": base64.b64encode(example.read_bytes()).decode()}]
+        path = Path(webapp._store_uploads(files, self.root)[0])
+        self.assertTrue(path.is_absolute())
+        self.assertEqual(path.read_bytes(), example.read_bytes())
+        result = webapp._run_single(dict(csv_path=str(path), dpi=60))
+        self.assertTrue(result["temporary"])
+        for item in result["files"]:
+            self.assertTrue((Path(result["saved_to"]) / item["name"]).is_file())
+
     def test_text_encodings_and_decimal_comma(self):
         path = self.root / "input.csv"
         source = "Run\nUV 280\t\nml\tmAU\n1,5\t2,25\n2\tinf\n"
@@ -72,6 +89,8 @@ class PlotTests(unittest.TestCase):
             result = webapp._run_single(dict(request, grid=not module.STYLE_DEFAULTS["grid"]))
             self.assertTrue(result["ok"], result.get("error"))
             self.assertEqual(sentinel.read_bytes(), b"original")
+            self.assertEqual(Path(result["saved_to"]), self.root.resolve())
+            self.assertFalse(result["temporary"])
             self.assertEqual(sum(item["kind"] == "image" for item in result["files"]), 2)
             self.assertNotEqual(module.STYLE["grid"], module.STYLE_DEFAULTS["grid"])
             self.assertTrue(webapp._run_single(request)["ok"])

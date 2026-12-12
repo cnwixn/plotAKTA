@@ -69,18 +69,24 @@ the mismatch is visible instead of being plotted from the wrong column.
 
 ## Tutorial
 
-1. Pick `IMAC`, `SEC` or `Overlay runs`.
-2. Drop the CSV on the drop zone, paste the path of a file already on the
-   computer, or pick one of the synthetic example runs from the list.
+1. The page starts with `examples/imac_run_a.csv` from this project. Choose
+   `IMAC`, `SEC` or `Overlay runs` and select a synthetic run from the list.
+2. Click the drop zone to open the local file chooser in `examples/`. It shows
+   the full path after selection. You can also paste a path. For drag and drop
+   or *Browser upload*, the browser hides the original folder, so the page
+   shows the path to a temporary local copy. These options work without Tk.
 3. Leave the output folder empty to preview and download results, or specify a
    folder for the generated images and reports. Uploaded CSVs stay out of that
-   folder. The server keeps the latest 20 previews in each session.
+   folder. The full image folder appears above the figures. The server keeps
+   the latest 20 previews in each session.
 4. Everything under *Plot settings* is optional. An empty volume or UV bound
    means "let the script choose it", which is the right choice for the first
    look at a run.
 5. Press *Draw*. The clean and annotated figures appear side by side
    with a download link each, the data report opens separately, and the run log
    lists the channels that were detected and how.
+6. Use *Quit* to stop the local server for all tabs. It removes temporary
+   upload copies. Files in your chosen output folder stay in place.
 6. Changed a range or an offset? Press *Update* in the plot settings to redraw
    the same files with the new values. *Reset to automatic* empties the ranges
    and offsets and leaves the figures alone. *New plot* in the data card clears

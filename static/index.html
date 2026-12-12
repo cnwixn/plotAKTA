@@ -33,6 +33,11 @@
     background: var(--card);
     flex: 0 0 auto;
   }
+  #quit { float:right; margin-left:12px; }
+  .saved,.filelist li,.hint { overflow-wrap:anywhere; }
+  .saved code { display:block; color:var(--accent); user-select:all; }
+  #csv-path { resize:vertical; min-height:60px; }
+  #browser-upload { margin-top:7px; }
   header h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .2px; }
   header p { margin: 0; color: var(--ink-2); font-size: 13px; }
   main {
@@ -187,7 +192,7 @@
   .status { font-size: 13px; margin-bottom: 12px; }
   .status.ok { color: var(--ok); }
   .status.bad { color: var(--bad); white-space: pre-wrap; }
-  .saved { font-size: 12px; color: var(--ink-2); margin-top: 10px; }
+  .saved { font-size: 13px; color: var(--ink-2); margin: 10px 0 14px; }
   pre.log {
     margin: 12px 0 0;
     padding: 10px;
@@ -228,6 +233,7 @@
 </head>
 <body>
 <header>
+  <button id="quit" class="ghost small">Quit</button>
   <h1>plotAKTA · Chromatography figure builder</h1>
   <p>IMAC and SEC exports &rarr; publication figures. Channels are found by header name and unit, so column order does not matter.</p>
 </header>
@@ -243,21 +249,21 @@
       </div>
 
       <h2>Data</h2>
-      <div class="drop" id="drop">
+      <div class="drop" id="drop" tabindex="0" role="button">
         <strong id="drop-title">Drop the AKTA export here</strong><br>
         or click to choose <span id="drop-note">the CSV</span>
-        <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
       </div>
-      <ul class="filelist" id="filelist"></ul>
+      <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+      <button class="ghost small" id="browser-upload">Browser upload</button>
       <p class="hint" id="file-hint">No file chosen.</p>
 
       <div class="field">
-        <label for="csv-path" id="csv-path-label">...or read a file already on this computer</label>
-        <input type="text" id="csv-path" placeholder="C:\data\run 001.csv">
+        <label for="csv-path" id="csv-path-label">CSV path</label>
+        <textarea id="csv-path" rows="2" placeholder="Choose a file or paste its path"></textarea>
       </div>
 
       <div class="field" id="paths-field" hidden>
-        <label for="csv-paths">...or one path per line, in drawing order</label>
+        <label for="csv-paths">CSV paths in drawing order, one per line</label>
         <textarea id="csv-paths" placeholder="C:\data\run 001.csv&#10;C:\data\run 002.csv"></textarea>
       </div>
 
@@ -392,7 +398,7 @@
 </div>
 
 <script>
-const state = { mode: "imac", files: [], revision: 0 };
+const state = { mode: "imac", revision: 0, pending: false };
 const DEFAULTS = { imac: {}, sec: {}, overlay: {}, palette: [], examples: [] };
 const el = (id) => document.getElementById(id);
 const techButtons = [...document.querySelectorAll("#technique button")];
@@ -416,8 +422,14 @@ function setMode(value) {
   if (value !== state.mode) {
     state.revision++;
     el("result").replaceChildren();
-    if (value !== "overlay" && state.files.length > 1) state.files = [];
-    if (value !== "overlay") el("csv-paths").value = "";
+    if (value !== "overlay") {
+      el("csv-paths").value = "";
+      if (DEFAULTS.examples.some(item => item.path === el("csv-path").value)) {
+        const next = DEFAULTS.examples.find(item => item.name === value + "_run_a.csv");
+        if (next) el("csv-path").value = next.path;
+        setStatus("Example ready. Press Draw.");
+      }
+    }
     else el("csv-path").value = "";
   }
   state.mode = value;
@@ -434,8 +446,8 @@ function setMode(value) {
   el("render").textContent = overlay ? "Draw overlay" : "Draw";
   buildExamples();
   fillDefaults();
-  renderFileList();
-  if (!state.files.length) setStatus(overlay ? "Drop two or more CSVs to overlay." : "Waiting for a CSV.");
+  describePaths();
+  if (!currentPaths().length) setStatus(overlay ? "Drop two or more CSVs to overlay." : "Waiting for a CSV.");
 }
 techButtons.forEach((b) => b.addEventListener("click", () => setMode(b.dataset.value)));
 
@@ -449,7 +461,7 @@ function buildExamples() {
   if (state.mode === "overlay") {
     const option = document.createElement("option");
     option.value = "__sec__";
-    option.textContent = "All synthetic SEC runs (3)";
+    option.textContent = "All synthetic SEC runs";
     select.appendChild(option);
   }
   for (const item of DEFAULTS.examples || []) {
@@ -465,24 +477,27 @@ el("examples").addEventListener("change", (event) => {
   event.target.value = "";
   if (!value) return;
   state.revision++;
-  // A chosen example replaces whatever was loaded before; it never adds to it.
-  state.files = [];
-  renderFileList();
   if (state.mode === "overlay") {
     const paths = value === "__sec__"
       ? (DEFAULTS.examples || []).filter((e) => e.name.startsWith("sec_")).map((e) => e.path)
       : [value];
-    el("csv-paths").value = paths.join("\n");
+    applyPaths(paths, false);
     setStatus("Example runs loaded: " + paths.length + ". Press Draw overlay.");
     return;
   }
-  el("csv-path").value = value;
+  const example = DEFAULTS.examples.find(item => item.path === value);
+  if (example && /^(sec|imac)_/i.test(example.name)) setMode(example.name.split("_")[0].toLowerCase());
+  applyPaths([value], false);
   setStatus("Example loaded: " + value.split(/[\\/]/).pop() + ". Press Draw.");
 });
 
 const drop = el("drop");
 const fileInput = el("file");
-drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("click", () => chooseFiles());
+drop.addEventListener("keydown", event => {
+  if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseFiles(); }
+});
+el("browser-upload").addEventListener("click", () => fileInput.click());
 drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("hover"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
 drop.addEventListener("drop", (e) => {
@@ -494,53 +509,93 @@ fileInput.addEventListener("change", () => {
   if (fileInput.files.length) takeFiles([...fileInput.files]);
   fileInput.value = "";
 });
-el("csv-paths").addEventListener("input", () => { state.revision++; });
-el("csv-path").addEventListener("input", () => {
-  state.revision++;
-  if (el("csv-path").value.trim()) {
-    state.files = [];
-    renderFileList();
+function currentPaths() {
+  const field = el(state.mode === "overlay" ? "csv-paths" : "csv-path");
+  return field.value.split("\n").map(s => s.trim()).filter(Boolean);
+}
+
+function fitPathField() {
+  const field = el(state.mode === "overlay" ? "csv-paths" : "csv-path");
+  field.style.height = "auto";
+  field.style.height = Math.min(240, field.scrollHeight + 2) + "px";
+}
+window.addEventListener("resize", fitPathField);
+
+function describePaths() {
+  fitPathField();
+  const paths = currentPaths();
+  el("file-hint").textContent = !paths.length ? "Choose a file or paste its path below."
+    : paths.some(p => /[\\/]uploads-[^\\/]+[\\/]/.test(p))
+      ? "Upload paths point to temporary local copies. The browser hides the original folder."
+      : "Selected " + paths.length + (paths.length === 1 ? " CSV." : " CSVs.");
+}
+function applyPaths(paths, append) {
+  el("result").replaceChildren();
+  const overlay = state.mode === "overlay";
+  const selected = overlay && append ? currentPaths().concat(paths) : paths;
+  el(overlay ? "csv-paths" : "csv-path").value = selected.join("\n");
+  describePaths();
+}
+for (const id of ["csv-path", "csv-paths"]) {
+  el(id).addEventListener("input", () => { state.revision++; el("result").replaceChildren(); describePaths(); setStatus("Input changed."); });
+}
+
+async function postLocal(route, payload) {
+  const response = await fetch("/api/" + route, {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!data.ok) throw new Error(data.error || "Request failed.");
+  return data;
+}
+
+async function chooseFiles(files) {
+  if (state.pending) return;
+  const revision = ++state.revision;
+  const multiple = state.mode === "overlay";
+  state.pending = true;
+  setStatus(files ? "Preparing local copies..." : "Choose CSV files in the local file dialog.");
+  try {
+    const data = files
+      ? await postLocal("upload", {files:await Promise.all(files.map(async file => ({
+          name:file.name, b64:await readAsBase64(file),
+        })))})
+      : await postLocal("pick", {multiple});
+    if (revision !== state.revision) return;
+    if (!data.paths.length) { setStatus("Selection cancelled."); return; }
+    applyPaths(data.paths, true);
+    setStatus("Ready. Press " + (multiple ? "Draw overlay." : "Draw."));
+  } catch (err) {
+    if (revision === state.revision) setStatus(err.message, true);
+  } finally {
+    state.pending = false;
   }
-});
+}
 
 function takeFiles(files) {
-  const csvs = files.filter((f) => /\.csv$/i.test(f.name));
-  const rejected = files.length - csvs.length;
-  if (!csvs.length) {
-    setStatus("That is not a .csv file. AKTA exports end in .csv.", true);
+  const csvs = files.filter(f => /\.csv$/i.test(f.name));
+  if (!csvs.length) { setStatus("Choose a CSV file.", true); return; }
+  if (state.mode !== "overlay" && csvs.length > 1) {
+    setStatus("Choose one file or use Overlay runs for several files.", true);
     return;
   }
-  // IMAC and SEC draw one run per figure; several files are an Overlay job, so
-  // only the first is kept here and the status says where to go.
-  const extra = state.mode === "overlay" ? 0 : csvs.length - 1;
-  state.revision++;
-  state.files = state.mode === "overlay" ? state.files.concat(csvs) : [csvs[0]];
-  el("csv-path").value = "";
-  renderFileList();
-  const names = state.files.map((f) => f.name).join(", ");
-  setStatus((rejected ? rejected + " file(s) skipped. " : "") +
-    (extra > 0 ? "This plot type draws one run; switch to Overlay runs to combine several. " : "") +
-    "Ready: " + names);
+  chooseFiles(csvs);
 }
 
-function renderFileList() {
-  const list = el("filelist");
-  list.innerHTML = "";
-  state.files.forEach((file, index) => {
-    const item = document.createElement("li");
-    if (state.mode === "overlay") {
-      const swatch = document.createElement("span");
-      swatch.className = "swatch";
-      swatch.style.background = (DEFAULTS.palette || [])[index % Math.max(1, (DEFAULTS.palette || []).length)] || "#888";
-      item.appendChild(swatch);
-    }
-    item.appendChild(document.createTextNode(file.name + " · " + (file.size / 1024).toFixed(0) + " kB"));
-    list.appendChild(item);
-  });
-  el("file-hint").textContent = state.files.length
-    ? (state.mode === "overlay" ? state.files.length + " run(s) queued." : "One file queued.")
-    : "No file chosen.";
-}
+el("quit").addEventListener("click", async () => {
+  if (el("render").disabled || state.pending) {
+    setStatus("Wait for the current operation to finish before quitting.", true);
+    return;
+  }
+  if (!window.confirm("Stop plotAKTA for all tabs? Temporary upload copies will be removed.")) return;
+  try {
+    await postLocal("shutdown", {});
+    const message = document.createElement("p");
+    message.textContent = "plotAKTA has stopped. You can close this tab.";
+    message.style.cssText = "margin:auto;text-align:center";
+    document.body.replaceChildren(message);
+  } catch (err) { setStatus(err.message, true); }
+});
 
 function setStatus(text, bad) {
   const s = el("status");
@@ -599,8 +654,7 @@ el("new-plot").addEventListener("click", () => {
   ["x-min", "x-max", "uv-min", "uv-max", "elution-min", "elution-max",
    "fraction-y", "csv-path", "csv-paths", "outdir"].forEach((id) => { el(id).value = ""; });
   el("normalise").checked = false;
-  state.files = [];
-  renderFileList();
+  describePaths();
   fillDefaults();
   el("result").innerHTML = "";
   setStatus("Waiting for a CSV.");
@@ -633,14 +687,14 @@ document.addEventListener("keydown", (event) => {
 
 el("render").addEventListener("click", async () => {
   const overlay = state.mode === "overlay";
-  const paths = overlay
-    ? el("csv-paths").value.split("\n").map((s) => s.trim()).filter(Boolean)
-    : (el("csv-path").value.trim() ? [el("csv-path").value.trim()] : []);
-  if (!state.files.length && !paths.length) {
+  if (state.pending) { setStatus("Wait for the selection to finish."); return; }
+  const paths = currentPaths();
+  if (!overlay && paths.length > 1) { setStatus("Use Overlay runs for multiple paths.", true); return; }
+  if (!paths.length) {
     setStatus(overlay ? "Choose two or more CSV files first." : "Choose a CSV file or paste a path first.", true);
     return;
   }
-  if (overlay && state.files.length + paths.length < 2) {
+  if (overlay && paths.length < 2) {
     setStatus("Overlay needs two or more CSV files.", true);
     return;
   }
@@ -669,12 +723,6 @@ el("render").addEventListener("click", async () => {
   }
 
   try {
-    if (state.files.length) {
-      payload.files = await Promise.all(state.files.map(async (file) => ({
-        name: file.name,
-        b64: await readAsBase64(file),
-      })));
-    }
     const response = await fetch(overlay ? "/api/overlay" : "/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -710,6 +758,10 @@ function renderResult(data) {
   const reports = data.files.filter((f) => f.kind === "report");
 
   let html = "";
+  if (data.saved_to) {
+    html += "<div class='saved'><b>" + (data.temporary ? "Image folder (temporary preview)" : "Images saved to") +
+      "</b><code>" + escapeHtml(data.saved_to) + "</code></div>";
+  }
   if (images.length) {
     html += "<div class='figures'>";
     for (const img of images) {
@@ -725,9 +777,6 @@ function renderResult(data) {
   if (reports.length) {
     html += "<div class='links'>" + reports.map((r) =>
       "<a href='" + r.url + "' target='_blank'>Open data report &rarr;</a>").join("") + "</div>";
-  }
-  if (data.saved_to) {
-    html += "<p class='saved'>Saved to " + escapeHtml(data.saved_to) + "</p>";
   }
   if (data.log) {
     html += "<details open><summary>Run log (detected channels, axes, files written)</summary>" +
@@ -749,7 +798,8 @@ ready.then(() => {
 // A CSV can be handed over in the URL: ?csv=<path>&tech=sec
 // Overlay runs can be handed over too: ?tech=overlay&paths=a.csv|b.csv|c.csv
 const params = new URLSearchParams(window.location.search);
-const presetCsv = params.get("csv");
+const initialExample = (DEFAULTS.examples || []).find(item => item.name === "imac_run_a.csv");
+const presetCsv = params.get("csv") || (!params.size && initialExample ? initialExample.path : null);
 const presetPaths = params.get("paths");
 const presetTech = params.get("tech");
 const presetFields = {
@@ -763,9 +813,9 @@ for (const [id, value] of Object.entries(presetFields)) {
   if (value !== null && value !== "") el(id).value = value;
 }
 if (presetCsv && state.mode !== "overlay") {
-  el('csv-path').value = presetCsv;
-  state.files = [];
-  renderFileList();
+  const example = DEFAULTS.examples.find(item => "examples/" + item.name === presetCsv);
+  el("csv-path").value = example ? example.path : presetCsv;
+  describePaths();
   const short = presetCsv.split(/[\\/]/).pop();
   setStatus('Ready: ' + short + ' - building the figures...');
   el('render').click();
@@ -773,6 +823,7 @@ if (presetCsv && state.mode !== "overlay") {
 if (presetPaths && state.mode === "overlay") {
   const list = presetPaths.split('|').map((item) => item.trim()).filter(Boolean);
   el('csv-paths').value = list.join(String.fromCharCode(10));
+  describePaths();
   setStatus('Ready: ' + list.length + ' runs - building the overlay...');
   el('render').click();
 }
